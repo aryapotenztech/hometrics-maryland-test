@@ -5,11 +5,75 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Maryland Professional Services Dashboard</title>
-    <link rel="stylesheet" href="style.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+        :root {
+            --primary-color: #415FF5;
+            --primary-hover: #3a55d4;
+            --text-primary: #2F2F2F;
+            --text-secondary: #4B4B4B;
+            --text-card: #6E6E6E;
+            --bg-main: #FAFAFA;
+            --bg-accent: #F7F6F3;
+            --border-color: #EAEAEA;
+            --white: #FFFFFF;
+            --border-radius: 8px;
+            --shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+        }
+
+        * { box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background-color: var(--bg-main); color: var(--text-primary); margin: 0; line-height: 1.6; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 24px; }
+        header { text-align: center; padding-bottom: 24px; margin-bottom: 24px; }
+        header h1 { font-size: 2.5rem; font-weight: 700; color: var(--text-primary); margin: 0; }
+        header p { font-size: 1.1rem; color: var(--text-secondary); }
+        .main-content { display: grid; grid-template-columns: 300px 1fr; gap: 24px; }
+        .filter-panel { background: var(--white); padding: 24px; border-radius: var(--border-radius); box-shadow: var(--shadow); height: fit-content; border: 1px solid var(--border-color); max-height: 90vh; overflow-y: auto; }
+        .filter-panel h3 { margin-top: 0; font-size: 1.25rem; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }
+        .filter-group { margin: 20px 0; }
+        .filter-group label { display: block; font-weight: 600; margin-bottom: 10px; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); }
+        .filter-group select, .filter-group input[type="text"], .filter-group input[type="number"] { width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: var(--border-radius); background-color: var(--bg-main); font-size: 1rem; }
+        .filter-group input[type="range"] { width: 100%; }
+        .range-display { text-align: center; font-weight: 600; color: var(--primary-color); margin-top: 5px; }
+        .checkbox-list { max-height: 200px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--border-radius); padding: 10px; background: var(--bg-main); }
+        .checkbox-item { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+        .checkbox-item input[type="checkbox"] { cursor: pointer; }
+        .checkbox-item label { font-weight: 500; color: var(--text-card); margin-bottom: 0; text-transform: none; letter-spacing: 0; cursor: pointer; flex: 1; }
+        .results-container { min-width: 0; }
+        .results-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+        .results-header span { font-weight: 600; }
+        .filter-status { background: #fef3c7; color: #92400e; padding: 8px 12px; border-radius: var(--border-radius); font-size: 0.85rem; margin-bottom: 10px; }
+        .results-panel { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
+        .result-card { background-color: var(--white); border-radius: var(--border-radius); border: 1px solid var(--border-color); box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 20px; transition: all 0.2s ease-in-out; }
+        .result-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12); }
+        .card-header { border-bottom: 1px solid var(--border-color); padding-bottom: 15px; margin-bottom: 15px; }
+        .card-header h4 { margin: 0 0 5px 0; font-size: 1.2rem; }
+        .card-header .rating { display: flex; align-items: center; gap: 5px; margin-top: 5px; color: #fbbc05; font-size: 0.9rem; }
+        .card-body p { margin: 0 0 8px; color: var(--text-card); font-size: 0.9rem; }
+        .card-body a { color: var(--primary-color); text-decoration: none; }
+        .card-body a:hover { text-decoration: underline; }
+        .card-tags { margin-top: auto; padding-top: 15px; display: flex; flex-wrap: wrap; gap: 8px; }
+        .card-tag { padding: 4px 10px; border-radius: 15px; font-size: 0.75rem; font-weight: 500; }
+        .card-tag.service { background-color: var(--bg-accent); color: var(--text-secondary); }
+        .card-tag.differentiator { background-color: #e3f2fd; color: #1e88e5; }
+        .card-tag.badge { background-color: #fef3c7; color: #92400e; }
+        .card-tag.verifying-tag { background-color: #fff3e0; color: #fb8c00; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+        .loader-container { grid-column: 1 / -1; text-align: center; padding: 50px; }
+        .loader { border: 5px solid var(--border-color); border-top: 5px solid var(--primary-color); border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; display: inline-block; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .placeholder, .error { grid-column: 1 / -1; text-align: center; padding: 50px; font-size: 1.1rem; color: var(--text-secondary); }
+        .clear-filters-btn { background: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--border-radius); cursor: pointer; width: 100%; margin-top: 10px; font-weight: 600; }
+        .clear-filters-btn:hover { background: var(--primary-hover); }
+        @media (max-width: 992px) { 
+            .main-content { grid-template-columns: 1fr; } 
+            .results-panel { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); } 
+        }
+    </style>
 </head>
 
 <body>
-
     <div class="container">
         <header>
             <h1>Maryland Professional Services</h1>
@@ -17,8 +81,9 @@
         </header>
 
         <div class="main-content">
-            <aside class="filter-panel" id="filter-panel">
+            <aside class="filter-panel">
                 <h3>Find a Professional</h3>
+                
                 <div class="filter-group">
                     <label for="category">Primary Category</label>
                     <select id="category">
@@ -35,8 +100,27 @@
                     <label for="search-location">Location</label>
                     <input type="text" id="search-location" placeholder="e.g., Baltimore, MD" value="Maryland">
                 </div>
-                <div id="dynamic-filters">
+
+                <div class="filter-group">
+                    <label for="min-rating">Minimum Rating</label>
+                    <input type="range" id="min-rating" min="0" max="5" step="0.5" value="0">
+                    <div class="range-display"><span id="min-rating-display">Any Rating</span></div>
                 </div>
+
+                <div class="filter-group">
+                    <label for="min-reviews">Minimum Reviews</label>
+                    <input type="number" id="min-reviews" min="0" placeholder="e.g., 10">
+                </div>
+
+                <div class="filter-group">
+                    <label style="text-transform: none; cursor: pointer;">
+                        <input type="checkbox" id="open-now" style="margin-right: 8px;"> Open Now
+                    </label>
+                </div>
+
+                <div id="dynamic-filters"></div>
+
+                <button class="clear-filters-btn" onclick="clearAllFilters()">Clear All Filters</button>
             </aside>
 
             <main class="results-container">
@@ -48,9 +132,11 @@
                             <option value="distance">Sort by Distance</option>
                             <option value="rating">Sort by Rating</option>
                             <option value="reviews">Sort by Reviews</option>
+                            <option value="name">Sort by Name</option>
                         </select>
                     </div>
                 </div>
+                <div id="filter-status-message"></div>
                 <div class="results-panel" id="results-panel">
                     <div class="placeholder">Select a category and location to begin.</div>
                 </div>
@@ -60,25 +146,29 @@
 
     <script>
         let filterData = {};
-        let activeSearchController; // To cancel stale requests
+        let activeSearchController;
         let lastSearchId = null;
-        let lastInitialResults = [];
+        let allResults = []; // Store all unfiltered results
+        let isFiltering = false;
 
         const categorySelect = document.getElementById('category');
         const locationInput = document.getElementById('search-location');
         const sortBySelect = document.getElementById('sort-by');
+        const minRatingInput = document.getElementById('min-rating');
+        const minRatingDisplay = document.getElementById('min-rating-display');
+        const minReviewsInput = document.getElementById('min-reviews');
+        const openNowCheckbox = document.getElementById('open-now');
         const dynamicFiltersContainer = document.getElementById('dynamic-filters');
         const resultsPanel = document.getElementById('results-panel');
         const resultsCount = document.getElementById('results-count');
-
-        // --- CORE FUNCTIONS ---
+        const filterStatusMessage = document.getElementById('filter-status-message');
 
         const initializeApp = async () => {
             try {
                 const response = await fetch('/api/filters');
                 filterData = await response.json();
                 updateDynamicFilters();
-                await handleSearch(); // Perform initial search on page load
+                await handleSearch();
             } catch (error) {
                 console.error("Failed to initialize:", error);
                 resultsPanel.innerHTML = '<div class="error">Could not initialize the application.</div>';
@@ -92,23 +182,46 @@
                 dynamicFiltersContainer.innerHTML = '';
                 return;
             }
-            const servicesHtml = data.services.map(s => `<div class="checkbox-item"><input type="checkbox" name="services" value="${s}"><label>${s}</label></div>`).join('');
-            const diffsHtml = data.differentiators.map(d => `<div class="checkbox-item"><input type="checkbox" name="differentiators" value="${d}"><label>${d}</label></div>`).join('');
-            dynamicFiltersContainer.innerHTML = `<div class="filter-group"><label>Specific Services</label><div class="checkbox-list">${servicesHtml}</div></div><div class="filter-group"><label>Differentiators</label><div class="checkbox-list">${diffsHtml}</div></div>`;
-            document.querySelectorAll('#dynamic-filters input[type="checkbox"]').forEach(el => el.addEventListener('change', handleFilterChange));
+            const servicesHtml = data.services.map(s => 
+                `<div class="checkbox-item">
+                    <input type="checkbox" name="services" value="${s}" id="svc-${s.replace(/[^a-zA-Z0-9]/g, '-')}">
+                    <label for="svc-${s.replace(/[^a-zA-Z0-9]/g, '-')}">${s}</label>
+                </div>`
+            ).join('');
+            const diffsHtml = data.differentiators.map(d => 
+                `<div class="checkbox-item">
+                    <input type="checkbox" name="differentiators" value="${d}" id="diff-${d.replace(/[^a-zA-Z0-9]/g, '-')}">
+                    <label for="diff-${d.replace(/[^a-zA-Z0-9]/g, '-')}">${d}</label>
+                </div>`
+            ).join('');
+            dynamicFiltersContainer.innerHTML = `
+                <div class="filter-group">
+                    <label>Specific Services</label>
+                    <div class="checkbox-list">${servicesHtml}</div>
+                </div>
+                <div class="filter-group">
+                    <label>Differentiators</label>
+                    <div class="checkbox-list">${diffsHtml}</div>
+                </div>`;
+            document.querySelectorAll('#dynamic-filters input[type="checkbox"]').forEach(el => 
+                el.addEventListener('change', applyClientSideFilters)
+            );
         };
 
         const handleSearch = async () => {
+            isFiltering = false;
+            allResults = [];
+            filterStatusMessage.innerHTML = '';
+            
             const location = locationInput.value.trim();
-            if (!location) { return; }
+            if (!location) return;
 
             resultsPanel.innerHTML = `<div class="loader-container"><div class="loader"></div></div>`;
             resultsCount.textContent = 'Searching...';
 
             const params = new URLSearchParams({
                 category: categorySelect.value,
-                location: location,
-                sortBy: sortBySelect.value,
+                location: location
             });
 
             try {
@@ -116,10 +229,14 @@
                 const payload = await response.json();
                 const { initialResults, searchId } = payload;
                 lastSearchId = searchId;
-                lastInitialResults = initialResults || [];
-                displayResults(initialResults || []);
+                allResults = initialResults || [];
+                
+                console.log('Received results:', allResults.length);
+                console.log('Sample result:', allResults[0]);
+                
+                displayResults(allResults);
                 if (searchId) {
-                    pollForUpdates(searchId); // Start polling for live enrichment updates
+                    pollForUpdates(searchId);
                 }
             } catch (error) {
                 console.error('Initial search failed:', error);
@@ -127,64 +244,64 @@
             }
         };
 
-        const handleFilterChange = async () => {
-            // If no checkboxes selected, revert to initial results (or re-run handleSearch)
-            const checkedServices = Array.from(document.querySelectorAll('input[name="services"]:checked')).map(el => el.value.trim());
-            const checkedDiffs = Array.from(document.querySelectorAll('input[name="differentiators"]:checked')).map(el => el.value.trim());
+        const applyClientSideFilters = () => {
+            console.log('Applying client-side filters...');
+            
+            const checkedServices = Array.from(document.querySelectorAll('input[name="services"]:checked')).map(el => el.value);
+            const checkedDiffs = Array.from(document.querySelectorAll('input[name="differentiators"]:checked')).map(el => el.value);
+            const minRating = parseFloat(minRatingInput.value);
+            const minReviews = parseInt(minReviewsInput.value) || 0;
+            const openNow = openNowCheckbox.checked;
 
-            if (checkedServices.length === 0 && checkedDiffs.length === 0) {
-                // revert to previously fetched initial results or re-run handleSearch
-                if (lastInitialResults && lastInitialResults.length > 0) {
-                    displayResults(lastInitialResults);
-                    resultsCount.textContent = `Showing ${lastInitialResults.length} results`;
-                    return;
-                } else {
-                    return handleSearch();
-                }
+            console.log('Filters:', { checkedServices, checkedDiffs, minRating, minReviews, openNow });
+            console.log('All results:', allResults.length);
+
+            let filtered = [...allResults];
+
+            // Apply filters
+            if (checkedServices.length > 0) {
+                filtered = filtered.filter(company => {
+                    const hasService = company.services && company.services.some(s => checkedServices.includes(s));
+                    console.log(`${company.name} has service:`, hasService, company.services);
+                    return hasService;
+                });
             }
 
-            // Cancel any ongoing request
-            if (activeSearchController) activeSearchController.abort();
-            activeSearchController = new AbortController();
-            const signal = activeSearchController.signal;
-
-            // Build /api/filter request
-            const params = new URLSearchParams({
-                category: categorySelect.value,
-                location: locationInput.value.trim(),
-                sortBy: sortBySelect.value
-            });
-            if (checkedServices.length) params.append('services', checkedServices.join(','));
-            if (checkedDiffs.length) params.append('differentiators', checkedDiffs.join(','));
-
-            // If sorting by distance, attempt to get user coords
-            if (sortBySelect.value === 'distance' && navigator.geolocation) {
-                try {
-                    const pos = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 }));
-                    params.append('userLat', pos.coords.latitude);
-                    params.append('userLon', pos.coords.longitude);
-                } catch (err) {
-                    console.warn('Geolocation failed or denied; distance sorting may not apply.');
-                }
+            if (checkedDiffs.length > 0) {
+                filtered = filtered.filter(company => {
+                    const hasDiff = company.differentiators && company.differentiators.some(d => checkedDiffs.includes(d));
+                    console.log(`${company.name} has diff:`, hasDiff, company.differentiators);
+                    return hasDiff;
+                });
             }
 
-            try {
-                resultsPanel.innerHTML = `<div class="loader-container"><div class="loader"></div></div>`;
-                const response = await fetch(`/api/filter?${params.toString()}`, { signal });
-                if (!response.ok) throw new Error('Network error');
-                const companies = await response.json();
-                if (!companies || companies.length === 0) {
-                    resultsPanel.innerHTML = '<div class="placeholder">No results match your criteria.</div>';
-                    resultsCount.textContent = 'Showing 0 results';
-                } else {
-                    displayResults(companies, false);
-                    resultsCount.textContent = `Showing ${companies.length} results`;
-                }
-            } catch (err) {
-                if (err.name === 'AbortError') return;
-                console.error('Filter request failed:', err);
-                resultsPanel.innerHTML = '<div class="error">Filter request failed. Please try again.</div>';
+            if (minRating > 0) {
+                filtered = filtered.filter(company => (company.rating || 0) >= minRating);
             }
+
+            if (minReviews > 0) {
+                filtered = filtered.filter(company => (company.reviewCount || 0) >= minReviews);
+            }
+
+            if (openNow) {
+                filtered = filtered.filter(company => company.opening_hours && company.opening_hours.open_now);
+            }
+
+            console.log('Filtered results:', filtered.length);
+
+            // Show status message
+            const activeFiltersCount = checkedServices.length + checkedDiffs.length + (minRating > 0 ? 1 : 0) + (minReviews > 0 ? 1 : 0) + (openNow ? 1 : 0);
+            if (activeFiltersCount > 0) {
+                const verifiedCount = filtered.filter(c => c.verifiedAt).length;
+                const pendingCount = filtered.filter(c => !c.verifiedAt).length;
+                filterStatusMessage.innerHTML = `<div class="filter-status">
+                    Showing ${filtered.length} results (${verifiedCount} verified, ${pendingCount} pending verification)
+                </div>`;
+            } else {
+                filterStatusMessage.innerHTML = '';
+            }
+
+            displayResults(filtered);
         };
 
         const pollForUpdates = (searchId) => {
@@ -193,10 +310,20 @@
                     const response = await fetch(`/api/poll-updates?searchId=${searchId}`);
                     if (response.status === 200) {
                         const { updatedCompany } = await response.json();
-                        updateSingleResult(updatedCompany);
-                    } else if (response.status === 204) { // No more updates
+                        
+                        // Update in allResults array
+                        const index = allResults.findIndex(c => c.googlePlaceId === updatedCompany.googlePlaceId);
+                        if (index !== -1) {
+                            allResults[index] = updatedCompany;
+                            console.log('Updated company:', updatedCompany.name, 'Services:', updatedCompany.services);
+                        }
+                        
+                        // Re-apply filters
+                        applyClientSideFilters();
+                        
+                    } else if (response.status === 204) {
                         clearInterval(interval);
-                        console.log('Polling complete.');
+                        console.log('All companies verified');
                     }
                 } catch (error) {
                     console.error('Polling error:', error);
@@ -205,65 +332,105 @@
             }, 3000);
         };
 
-        const displayResults = (companies, isInitial = true) => {
+        const displayResults = (companies) => {
             if (!companies || companies.length === 0) {
-                resultsPanel.innerHTML = '<div class="placeholder">No results match your criteria.</div>';
+                resultsPanel.innerHTML = '<div class="placeholder">No results match your criteria. Try adjusting your filters or wait for verification to complete.</div>';
                 resultsCount.textContent = 'Showing 0 results';
                 return;
             }
-            resultsPanel.innerHTML = companies.map(company => renderCompanyCard(company, isInitial)).join('');
-            resultsCount.textContent = `Showing ${companies.length} results`;
-        };
-
-        const updateSingleResult = (company) => {
-            if (!company) return;
-            const oldCard = document.querySelector(`[data-gpid="${company.googlePlaceId}"]`);
-            if (oldCard) {
-                oldCard.outerHTML = renderCompanyCard(company, false);
-            } else {
-                // If card not present, append it to top
-                resultsPanel.insertAdjacentHTML('afterbegin', renderCompanyCard(company, false));
+            
+            // Apply sorting
+            const sortBy = sortBySelect.value;
+            const sorted = [...companies];
+            
+            if (sortBy === 'rating') {
+                sorted.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.reviewCount || 0) - (a.reviewCount || 0));
+            } else if (sortBy === 'reviews') {
+                sorted.sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0) || (b.rating || 0) - (a.rating || 0));
+            } else if (sortBy === 'name') {
+                sorted.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
             }
+            
+            resultsPanel.innerHTML = sorted.map(company => renderCompanyCard(company)).join('');
+            resultsCount.textContent = `Showing ${sorted.length} results`;
         };
 
-        const renderCompanyCard = (company, isInitial) => {
+        const renderCompanyCard = (company) => {
             const servicesHtml = (company.services || []).map(s => `<span class="card-tag service">${s}</span>`).join('');
             const diffsHtml = (company.differentiators || []).map(d => `<span class="card-tag differentiator">${d}</span>`).join('');
+            const badgesHtml = (company.badges || []).map(b => `<span class="card-tag badge">🏆 ${b}</span>`).join('');
 
             let verificationStatus = '';
-            if (isInitial && company.needsVerification) {
-                verificationStatus = '<span class="card-tag verifying-tag">Verifying Details...</span>';
+            if (company.needsVerification && !company.verifiedAt) {
+                verificationStatus = '<span class="card-tag verifying-tag">⏳ Verifying Details...</span>';
+            } else if (company.verifiedAt) {
+                const verifiedDate = new Date(company.verifiedAt);
+                verificationStatus = `<span class="card-tag" style="background: #dcfce7; color: #166534;">✓ Verified ${verifiedDate.toLocaleDateString()}</span>`;
             }
 
             const ratingText = company.rating ? `${company.rating.toFixed(1)} ⭐` : 'N/A';
+            const distanceText = company.distance ? `📍 ${(company.distance / 1000).toFixed(1)} km away` : '';
+            
             return `
-        <div class="result-card" data-gpid="${company.googlePlaceId}">
-            <div class="card-header">
-                <div>
-                    <h4>${company.name}</h4>
-                    <div class="rating"><strong>${ratingText}</strong> <span>(${company.reviewCount || 0} reviews)</span></div>
-                </div>
-            </div>
-            <div class="card-body">
-                <p>📍 ${company.address || 'Address not available'}</p>
-                <p>📞 ${company.phone || 'Phone not available'}</p>
-                ${company.website ? `<p>🌐 <a href="${company.website}" target="_blank" rel="noopener noreferrer">Visit Website</a></p>` : ''}
-            </div>
-            <div class="card-tags">
-                ${servicesHtml}
-                ${diffsHtml}
-                ${verificationStatus}
-            </div>
-        </div>`;
+                <div class="result-card" data-gpid="${company.googlePlaceId}">
+                    <div class="card-header">
+                        <div>
+                            <h4>${company.name}</h4>
+                            <div class="rating">
+                                <strong>${ratingText}</strong> 
+                                <span>(${company.reviewCount || 0} reviews)</span>
+                            </div>
+                            ${distanceText ? `<div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 3px;">${distanceText}</div>` : ''}
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <p>📍 ${company.address || 'Address not available'}</p>
+                        <p>📞 ${company.phone || 'Phone not available'}</p>
+                        ${company.website ? `<p>🌐 <a href="${company.website}" target="_blank" rel="noopener noreferrer">Visit Website</a></p>` : ''}
+                    </div>
+                    <div class="card-tags">
+                        ${verificationStatus}
+                        ${badgesHtml}
+                        ${servicesHtml}
+                        ${diffsHtml}
+                    </div>
+                </div>`;
         };
 
-        // --- EVENT LISTENERS ---
+        function clearAllFilters() {
+            document.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+            minRatingInput.value = 0;
+            minRatingDisplay.textContent = 'Any Rating';
+            minReviewsInput.value = '';
+            openNowCheckbox.checked = false;
+            filterStatusMessage.innerHTML = '';
+            displayResults(allResults);
+        }
+
+        // Event Listeners
         document.addEventListener('DOMContentLoaded', initializeApp);
-        categorySelect.addEventListener('change', () => { updateDynamicFilters(); handleSearch(); });
+        
+        categorySelect.addEventListener('change', () => { 
+            clearAllFilters();
+            updateDynamicFilters(); 
+            handleSearch(); 
+        });
+        
         locationInput.addEventListener('change', handleSearch);
-        sortBySelect.addEventListener('change', handleFilterChange);
+        
+        sortBySelect.addEventListener('change', () => {
+            displayResults(allResults);
+            applyClientSideFilters();
+        });
+        
+        minRatingInput.addEventListener('input', (e) => {
+            const value = parseFloat(e.target.value);
+            minRatingDisplay.textContent = value > 0 ? `${value} ⭐ and up` : 'Any Rating';
+        });
+        
+        minRatingInput.addEventListener('change', applyClientSideFilters);
+        minReviewsInput.addEventListener('change', applyClientSideFilters);
+        openNowCheckbox.addEventListener('change', applyClientSideFilters);
     </script>
-
 </body>
-
 </html>

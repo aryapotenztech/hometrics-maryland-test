@@ -2,7 +2,7 @@
 require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
-const { v4: uuidv4 } = require('uuid'); // To create unique search IDs
+const { v4: uuidv4 } = require('uuid');
 const { findBusinesses } = require('./services/googlePlaces');
 const { professionalData, assignBadges } = require('./services/professionalData');
 const { verifyKeywordsOnSite } = require('./services/dataVerifier');
@@ -17,8 +17,7 @@ mongoose.connect(process.env.MONGO_URI)
     .then(() => console.log('✅ MongoDB connected successfully.'))
     .catch(err => console.error('❌ MongoDB connection error:', err));
 
-// In-memory store for background verification tasks. In production, use Redis or a proper job queue.
-const verificationQueue = new Map(); // { searchId: [companyObj, ...] }
+const verificationQueue = new Map();
 
 app.get('/api/filters', (req, res) => {
     res.json(professionalData);
@@ -36,36 +35,15 @@ app.get('/api/search', async (req, res) => {
         const initialResults = await findBusinesses(fullQuery);
         const searchId = uuidv4();
 
-        // Determine which businesses need verification by checking DB and verifiedAt timestamp (7 days)
         const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
         const toVerify = [];
-        for (const biz of initialResults) {
-            // Try to find existing company
-            const existing = await Company.findOne({ googlePlaceId: biz.googlePlaceId }).lean();
-            if (!existing) {
-                // Not in DB — add to verify queue and also persist basic details so polling can return saved records
-                toVerify.push(biz);
-            } else {
-                // If verifiedAt exists and is recent and category matches, skip verifying
-                const isVerifiedRecent = existing.verifiedAt && new Date(existing.verifiedAt) >= sevenDaysAgo;
-                const categoryMatches = (!existing.category && !category) || (existing.category === category);
-                if (!isVerifiedRecent || !categoryMatches) {
-                    // We want to re-verify only if it's stale OR the category was changed (but let's avoid re-verifying if only category changed and verifiedAt is recent)
-                    // Reasoning: user may change category intentionally — we will re-run verification only if verifiedAt is stale
-                    toVerify.push(biz);
-                } else {
-                    // DB record is recent and verified; ensure front-end sees latest DB state
-                    // We will not add to verify queue
-                }
-            }
-        }
-
-        // Save initial results placeholders to DB (upsert) so poll endpoint can return enriched results as they are saved.
+        
+        // First, upsert all basic data
         const bulkOps = initialResults.map(place => ({
             updateOne: {
                 filter: { googlePlaceId: place.googlePlaceId },
                 update: {
-                    $setOnInsert: {
+                    $set: {
                         name: place.name,
                         address: place.address,
                         phone: place.phone,
@@ -82,21 +60,29 @@ app.get('/api/search', async (req, res) => {
         }));
         if (bulkOps.length > 0) await Company.bulkWrite(bulkOps);
 
-        // Prepare data for the frontend and start background verification only for needed companies
-        const frontendResults = initialResults.map(biz => {
-            // If DB has a recent verified record, return that version for the client (so user sees verified results immediately)
-            return {
-                ...biz,
-                needsVerification: toVerify.some(t => t.googlePlaceId === biz.googlePlaceId)
-            };
-        });
+        // Now fetch from DB and determine what needs verification
+        const frontendResults = [];
+        for (const biz of initialResults) {
+            const existing = await Company.findOne({ googlePlaceId: biz.googlePlaceId }).lean();
+            
+            let needsVerification = false;
+            if (!existing.verifiedAt || 
+                new Date(existing.verifiedAt) < sevenDaysAgo || 
+                existing.category !== category) {
+                toVerify.push(biz);
+                needsVerification = true;
+            }
+            
+            frontendResults.push({
+                ...existing,
+                needsVerification
+            });
+        }
 
         if (toVerify.length > 0) {
             verificationQueue.set(searchId, toVerify);
-            // Start the background process (non-blocking)
             startBackgroundEnrichment(searchId, category).catch(err => console.error('Background enrichment error:', err));
         } else {
-            // queue is empty: set an empty array so polling returns 204 quickly
             verificationQueue.set(searchId, []);
         }
 
@@ -108,152 +94,199 @@ app.get('/api/search', async (req, res) => {
     }
 });
 
-// NEW ENDPOINT for filtering existing data in the DB
+// FILTER ENDPOINT - Only filters already verified data
 app.get('/api/filter', async (req, res) => {
-    const { category, location, sortBy, services, differentiators, minRating, openNow, userLat, userLon, limit = 50, skip = 0 } = req.query;
+    const { 
+        category, 
+        location, 
+        sortBy, 
+        services, 
+        differentiators, 
+        minRating, 
+        maxRating,
+        minReviews,
+        openNow, 
+        userLat, 
+        userLon, 
+        limit = 100, 
+        skip = 0 
+    } = req.query;
 
     try {
-        // Base filter: category + address contains location
         let mongoFilter = {};
+        
+        // IMPORTANT: Only show verified companies when filtering
+        mongoFilter.verifiedAt = { $exists: true, $ne: null };
+        
+        // Category filter
         if (category) mongoFilter.category = category;
+        
+        // Location filter
         if (location) mongoFilter.address = { $regex: location, $options: 'i' };
 
-        // If services/differentiators provided, split and normalize
+        // Services filter - ANY match
         if (services) {
             const svcArr = services.split(',').map(s => s.trim()).filter(Boolean);
-            if (svcArr.length > 0) mongoFilter.services = { $all: svcArr };
+            if (svcArr.length > 0) {
+                mongoFilter.services = { $in: svcArr };
+            }
         }
+        
+        // Differentiators filter - ANY match
         if (differentiators) {
             const diffArr = differentiators.split(',').map(s => s.trim()).filter(Boolean);
-            if (diffArr.length > 0) mongoFilter.differentiators = { $all: diffArr };
+            if (diffArr.length > 0) {
+                mongoFilter.differentiators = { $in: diffArr };
+            }
         }
-        if (minRating) mongoFilter.rating = { $gte: parseFloat(minRating) };
-        if (openNow === 'true') mongoFilter['opening_hours.open_now'] = true;
+
+        // Rating filters
+        if (minRating) {
+            const minRatingNum = parseFloat(minRating);
+            if (minRatingNum > 0) {
+                mongoFilter.rating = { $gte: minRatingNum };
+            }
+        }
+        if (maxRating) {
+            if (!mongoFilter.rating) mongoFilter.rating = {};
+            mongoFilter.rating.$lte = parseFloat(maxRating);
+        }
+
+        // Review count filter
+        if (minReviews) {
+            const minReviewsNum = parseInt(minReviews);
+            if (minReviewsNum > 0) {
+                mongoFilter.reviewCount = { $gte: minReviewsNum };
+            }
+        }
+
+        // Open now filter
+        if (openNow === 'true') {
+            mongoFilter['opening_hours.open_now'] = true;
+        }
+
+        console.log('Filter query:', JSON.stringify(mongoFilter, null, 2));
 
         // Sorting
         let mongoSort = {};
-        if (sortBy === 'rating') mongoSort.rating = -1;
-        else if (sortBy === 'reviews') mongoSort.reviewCount = -1;
+        if (sortBy === 'rating') mongoSort = { rating: -1, reviewCount: -1 };
+        else if (sortBy === 'reviews') mongoSort = { reviewCount: -1, rating: -1 };
+        else if (sortBy === 'name') mongoSort = { name: 1 };
 
-        // Distance sorting (if coordinates passed)
+        // Distance sorting with geospatial query
         if (sortBy === 'distance' && userLat && userLon) {
             const lat = parseFloat(userLat), lon = parseFloat(userLon);
-            // Use aggregation with $geoNear for accurate distance sorting
             const agg = [
                 {
                     $geoNear: {
                         near: { type: "Point", coordinates: [lon, lat] },
-                        distanceField: "distanceMeters",
+                        distanceField: "distance",
                         spherical: true,
                         query: mongoFilter,
-                        limit: parseInt(limit)
+                        maxDistance: 100000
                     }
                 },
-                { $skip: parseInt(skip) }
+                { $skip: parseInt(skip) },
+                { $limit: parseInt(limit) }
             ];
-            if (mongoSort && Object.keys(mongoSort).length) {
-                agg.push({ $sort: mongoSort });
-            }
             const companies = await Company.aggregate(agg);
+            console.log(`Geo query returned ${companies.length} companies`);
             return res.json(companies);
         }
 
-        // Normal query (no geo)
-        const companies = await Company.find(mongoFilter).sort(mongoSort).skip(parseInt(skip)).limit(parseInt(limit)).lean();
+        // Normal query
+        const companies = await Company.find(mongoFilter)
+            .sort(mongoSort)
+            .skip(parseInt(skip))
+            .limit(parseInt(limit))
+            .lean();
+        
+        console.log(`Filter returned ${companies.length} companies`);
         res.json(companies);
     } catch(error) {
         console.error("Filter error:", error);
-        res.status(500).json({ message: 'Failed to filter results' });
+        res.status(500).json({ message: 'Failed to filter results', error: error.message });
     }
 });
 
-// NEW ENDPOINT for the frontend to poll for live updates
+// POLL ENDPOINT
 app.get('/api/poll-updates', async (req, res) => {
     const { searchId } = req.query;
     if (!searchId) return res.status(400).json({ message: 'searchId required' });
 
     const queue = verificationQueue.get(searchId);
-    if (!queue) return res.status(204).send(); // No queue -> no updates
+    if (!queue) return res.status(204).send();
 
-    // Pop the next company and return the latest DB version
     const next = queue.shift();
     if (next) {
-        // Get latest version from DB
         const enrichedCompany = await Company.findOne({ googlePlaceId: next.googlePlaceId }).lean();
-        // Put updated queue back (it was mutated)
         verificationQueue.set(searchId, queue);
         return res.status(200).json({ updatedCompany: enrichedCompany });
     } else {
-        // Finished
         verificationQueue.delete(searchId);
         return res.status(204).send();
     }
 });
 
-// STAGE 2: BACKGROUND ENRICHMENT FUNCTION
+// BACKGROUND ENRICHMENT
 const startBackgroundEnrichment = async (searchId, category) => {
     const companiesToVerify = verificationQueue.get(searchId) || [];
     console.log(`Starting background enrichment for searchId ${searchId} with ${companiesToVerify.length} companies.`);
 
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-
     for (const business of companiesToVerify) {
         try {
-            // Load existing DB company
             const existing = await Company.findOne({ googlePlaceId: business.googlePlaceId }).lean();
-
-            // Skip if already verified recently
-            if (existing && existing.verifiedAt && new Date(existing.verifiedAt) >= sevenDaysAgo) {
-                console.log(`Skipping ${business.name} — recently verified (${existing.verifiedAt})`);
-                continue;
-            }
 
             const categoryData = professionalData[category] || { services: [], differentiators: [] };
             const keywordsToVerify = [...categoryData.services, ...categoryData.differentiators];
 
             const verifiedKeywords = await verifyKeywordsOnSite(business.website, keywordsToVerify);
 
-            // Normalize and split into services vs differentiators
             const normalized = verifiedKeywords.map(k => k.trim());
             const servicesVerified = normalized.filter(kw => categoryData.services.includes(kw));
             const diffsVerified = normalized.filter(kw => categoryData.differentiators.includes(kw));
 
-            // Attach category, normalized arrays, badges, verifiedAt
-            const enriched = {
-                category,
-                services: servicesVerified,
-                differentiators: diffsVerified,
-                verifiedAt: new Date()
-            };
-
-            // Add badges based on business metrics (uses current info from business or DB)
+            // Assign badges
             const mergedForBadges = {
                 ...business,
                 rating: business.rating || (existing && existing.rating) || 0,
                 reviewCount: business.reviewCount || (existing && existing.reviewCount) || 0
             };
             const withBadges = assignBadges(mergedForBadges);
-            enriched.badges = withBadges.badges || [];
 
-            // Persist to DB (upsert)
+            const enriched = {
+                name: business.name,
+                address: business.address,
+                phone: business.phone,
+                website: business.website,
+                rating: business.rating || 0,
+                reviewCount: business.reviewCount || 0,
+                location: business.location,
+                opening_hours: business.opening_hours || { open_now: false },
+                googlePlaceId: business.googlePlaceId,
+                category,
+                services: servicesVerified,
+                differentiators: diffsVerified,
+                badges: withBadges.badges || [],
+                verifiedAt: new Date()
+            };
+
             await Company.updateOne(
                 { googlePlaceId: business.googlePlaceId },
-                { $set: { ...business, ...enriched } },
+                { $set: enriched },
                 { upsert: true }
             );
 
-            console.log(`Enriched and saved: ${business.name}`);
+            console.log(`✅ Enriched ${business.name}: ${servicesVerified.length} services, ${diffsVerified.length} differentiators, ${withBadges.badges.length} badges`);
         } catch (err) {
-            console.error(`Error enriching ${business.name}:`, err.message || err);
+            console.error(`❌ Error enriching ${business.name}:`, err.message || err);
         }
     }
 
-    // After finishing, ensure the queue for this searchId is set to empty so poll returns 204
     verificationQueue.set(searchId, []);
     console.log(`Finished enrichment for searchId ${searchId}.`);
 };
 
-// --- Other files like models and services remain the same ---
 app.listen(PORT, () => {
     console.log(`🚀 Server running on http://localhost:${PORT}`);
 });
