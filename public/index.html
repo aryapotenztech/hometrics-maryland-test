@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Maryland Professional Services Dashboard</title>
     <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
 
     <div class="container">
@@ -34,14 +36,14 @@
                     <input type="text" id="search-location" placeholder="e.g., Baltimore, MD" value="Maryland">
                 </div>
                 <div id="dynamic-filters">
-                     </div>
+                </div>
             </aside>
 
             <main class="results-container">
                 <div class="results-header">
                     <span id="results-count">Showing 0 results</span>
                     <div class="filter-group" style="margin:0;">
-                         <select id="sort-by">
+                        <select id="sort-by">
                             <option value="relevance">Sort by Relevance</option>
                             <option value="distance">Sort by Distance</option>
                             <option value="rating">Sort by Rating</option>
@@ -59,6 +61,8 @@
     <script>
         let filterData = {};
         let activeSearchController; // To cancel stale requests
+        let lastSearchId = null;
+        let lastInitialResults = [];
 
         const categorySelect = document.getElementById('category');
         const locationInput = document.getElementById('search-location');
@@ -109,13 +113,14 @@
 
             try {
                 const response = await fetch(`/api/search?${params.toString()}`);
-                const { initialResults, searchId } = await response.json();
-                displayResults(initialResults);
-                
+                const payload = await response.json();
+                const { initialResults, searchId } = payload;
+                lastSearchId = searchId;
+                lastInitialResults = initialResults || [];
+                displayResults(initialResults || []);
                 if (searchId) {
                     pollForUpdates(searchId); // Start polling for live enrichment updates
                 }
-
             } catch (error) {
                 console.error('Initial search failed:', error);
                 resultsPanel.innerHTML = '<div class="error">Initial search failed. Please try again.</div>';
@@ -123,33 +128,62 @@
         };
 
         const handleFilterChange = async () => {
-            if (activeSearchController) {
-                activeSearchController.abort(); // Cancel any ongoing fetch request
+            // If no checkboxes selected, revert to initial results (or re-run handleSearch)
+            const checkedServices = Array.from(document.querySelectorAll('input[name="services"]:checked')).map(el => el.value.trim());
+            const checkedDiffs = Array.from(document.querySelectorAll('input[name="differentiators"]:checked')).map(el => el.value.trim());
+
+            if (checkedServices.length === 0 && checkedDiffs.length === 0) {
+                // revert to previously fetched initial results or re-run handleSearch
+                if (lastInitialResults && lastInitialResults.length > 0) {
+                    displayResults(lastInitialResults);
+                    resultsCount.textContent = `Showing ${lastInitialResults.length} results`;
+                    return;
+                } else {
+                    return handleSearch();
+                }
             }
+
+            // Cancel any ongoing request
+            if (activeSearchController) activeSearchController.abort();
             activeSearchController = new AbortController();
             const signal = activeSearchController.signal;
-            
+
+            // Build /api/filter request
             const params = new URLSearchParams({
                 category: categorySelect.value,
                 location: locationInput.value.trim(),
-                sortBy: sortBySelect.value,
+                sortBy: sortBySelect.value
             });
+            if (checkedServices.length) params.append('services', checkedServices.join(','));
+            if (checkedDiffs.length) params.append('differentiators', checkedDiffs.join(','));
 
-            const checkedServices = Array.from(document.querySelectorAll('input[name="services"]:checked')).map(el => el.value);
-            if (checkedServices.length > 0) params.append('services', checkedServices.join(','));
-
-            const checkedDiffs = Array.from(document.querySelectorAll('input[name="differentiators"]:checked')).map(el => el.value);
-            if (checkedDiffs.length > 0) params.append('differentiators', checkedDiffs.join(','));
-            
-            try {
-                resultsCount.textContent = 'Filtering...';
-                const response = await fetch(`/api/filter?${params.toString()}`, { signal });
-                const companies = await response.json();
-                displayResults(companies, false); // `false` indicates it's not an initial search
-            } catch (error) {
-                if (error.name !== 'AbortError') {
-                    console.error('Filter request failed:', error);
+            // If sorting by distance, attempt to get user coords
+            if (sortBySelect.value === 'distance' && navigator.geolocation) {
+                try {
+                    const pos = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 }));
+                    params.append('userLat', pos.coords.latitude);
+                    params.append('userLon', pos.coords.longitude);
+                } catch (err) {
+                    console.warn('Geolocation failed or denied; distance sorting may not apply.');
                 }
+            }
+
+            try {
+                resultsPanel.innerHTML = `<div class="loader-container"><div class="loader"></div></div>`;
+                const response = await fetch(`/api/filter?${params.toString()}`, { signal });
+                if (!response.ok) throw new Error('Network error');
+                const companies = await response.json();
+                if (!companies || companies.length === 0) {
+                    resultsPanel.innerHTML = '<div class="placeholder">No results match your criteria.</div>';
+                    resultsCount.textContent = 'Showing 0 results';
+                } else {
+                    displayResults(companies, false);
+                    resultsCount.textContent = `Showing ${companies.length} results`;
+                }
+            } catch (err) {
+                if (err.name === 'AbortError') return;
+                console.error('Filter request failed:', err);
+                resultsPanel.innerHTML = '<div class="error">Filter request failed. Please try again.</div>';
             }
         };
 
@@ -162,68 +196,74 @@
                         updateSingleResult(updatedCompany);
                     } else if (response.status === 204) { // No more updates
                         clearInterval(interval);
-                        document.querySelectorAll('.verifying-tag').forEach(tag => tag.remove());
                         console.log('Polling complete.');
                     }
                 } catch (error) {
                     console.error('Polling error:', error);
                     clearInterval(interval);
                 }
-            }, 5000); // Poll every 5 seconds
+            }, 3000);
         };
-        
+
         const displayResults = (companies, isInitial = true) => {
-            resultsCount.textContent = `Showing ${companies.length} results`;
-            if (companies.length === 0) {
+            if (!companies || companies.length === 0) {
                 resultsPanel.innerHTML = '<div class="placeholder">No results match your criteria.</div>';
+                resultsCount.textContent = 'Showing 0 results';
                 return;
             }
             resultsPanel.innerHTML = companies.map(company => renderCompanyCard(company, isInitial)).join('');
+            resultsCount.textContent = `Showing ${companies.length} results`;
         };
-        
+
         const updateSingleResult = (company) => {
+            if (!company) return;
             const oldCard = document.querySelector(`[data-gpid="${company.googlePlaceId}"]`);
             if (oldCard) {
                 oldCard.outerHTML = renderCompanyCard(company, false);
+            } else {
+                // If card not present, append it to top
+                resultsPanel.insertAdjacentHTML('afterbegin', renderCompanyCard(company, false));
             }
         };
 
         const renderCompanyCard = (company, isInitial) => {
             const servicesHtml = (company.services || []).map(s => `<span class="card-tag service">${s}</span>`).join('');
             const diffsHtml = (company.differentiators || []).map(d => `<span class="card-tag differentiator">${d}</span>`).join('');
-            
+
             let verificationStatus = '';
             if (isInitial && company.needsVerification) {
-                 verificationStatus = '<span class="card-tag verifying-tag">Verifying Details...</span>';
+                verificationStatus = '<span class="card-tag verifying-tag">Verifying Details...</span>';
             }
-            
+
+            const ratingText = company.rating ? `${company.rating.toFixed(1)} ⭐` : 'N/A';
             return `
-            <div class="result-card" data-gpid="${company.googlePlaceId}">
-                <div class="card-header">
-                    <div>
-                        <h4>${company.name}</h4>
-                        <div class="rating"><strong>${company.rating} ⭐</strong> <span>(${company.reviewCount} reviews)</span></div>
-                    </div>
+        <div class="result-card" data-gpid="${company.googlePlaceId}">
+            <div class="card-header">
+                <div>
+                    <h4>${company.name}</h4>
+                    <div class="rating"><strong>${ratingText}</strong> <span>(${company.reviewCount || 0} reviews)</span></div>
                 </div>
-                <div class="card-body">
-                    <p>📍 ${company.address || 'Address not available'}</p>
-                    <p>📞 ${company.phone || 'Phone not available'}</p>
-                    ${company.website ? `<p>🌐 <a href="${company.website}" target="_blank" rel="noopener noreferrer">Visit Website</a></p>` : ''}
-                </div>
-                <div class="card-tags">
-                    ${servicesHtml}
-                    ${diffsHtml}
-                    ${verificationStatus}
-                </div>
-            </div>`;
+            </div>
+            <div class="card-body">
+                <p>📍 ${company.address || 'Address not available'}</p>
+                <p>📞 ${company.phone || 'Phone not available'}</p>
+                ${company.website ? `<p>🌐 <a href="${company.website}" target="_blank" rel="noopener noreferrer">Visit Website</a></p>` : ''}
+            </div>
+            <div class="card-tags">
+                ${servicesHtml}
+                ${diffsHtml}
+                ${verificationStatus}
+            </div>
+        </div>`;
         };
-        
+
         // --- EVENT LISTENERS ---
         document.addEventListener('DOMContentLoaded', initializeApp);
         categorySelect.addEventListener('change', () => { updateDynamicFilters(); handleSearch(); });
         locationInput.addEventListener('change', handleSearch);
         sortBySelect.addEventListener('change', handleFilterChange);
-
     </script>
+
 </body>
+
 </html>

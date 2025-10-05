@@ -19,12 +19,13 @@ const companySchema = new mongoose.Schema({
     reviewCount: { type: Number, default: 0, index: true },
     reviews: [reviewSchema],
     googlePlaceId: { type: String, required: true, unique: true, index: true },
-    
+
     // --- NEW: Fields for verified professional data ---
     category: { type: String, index: true }, // e.g., "Legal", "Mortgage"
     services: [{ type: String, index: true }], // Verified services from the company's website
     differentiators: [{ type: String, index: true }], // Verified differentiators
     badges: [String], // Badges assigned based on data (e.g., "Top Rated")
+    verifiedAt: { type: Date, default: null }, // When services/differentiators were verified
 
     // --- Existing fields ---
     location: { type: pointSchema, index: '2dsphere' },
