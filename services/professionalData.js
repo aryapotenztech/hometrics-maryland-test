@@ -35,10 +35,6 @@ const assignBadges = (company) => {
     if (company.reviewCount > 200) {
         company.badges.push("Local Legend");
     }
-    // "Trending" could be based on recent activity, for now it's random
-    if (Math.random() > 0.8) { 
-        company.badges.push("Trending");
-    }
     return company;
 };
 
