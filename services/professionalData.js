@@ -32,9 +32,6 @@ const assignBadges = (company) => {
     if (company.rating >= 4.8 && company.reviewCount > 50) {
         company.badges.push("Top Rated");
     }
-    if (company.reviewCount > 200) {
-        company.badges.push("Local Legend");
-    }
     return company;
 };
 
